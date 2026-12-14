@@ -113,6 +113,57 @@ expectCode("product schema", declarativeRepo(({ product }) => { product.schema =
 expectCode("invalid json", declarativeRepo(() => {}, (root) => write(join(root, "release/modula.product.json"), "{nope")), "invalid-json");
 expectCode("missing module manifest", declarativeRepo(() => {}, (root) => rmSync(join(root, "release/module.manifest.json"))), "missing-module-manifest");
 
+
+// Review 6341391177 probes: utility bounds, path containment, empty views.
+const withUtility = (utility) => declarativeRepo(({ doc }) => {
+  doc.capabilities.required.push("ui.utilityCalculator@1");
+  doc.views[0].root.children.push({ id: "calc", type: "utilityCalculator", ...utility });
+});
+const validUtility = checkRepo(withUtility({
+  text: "\u{1F600}".repeat(60), // 120 UTF-16 units, exactly the host bound
+  accessibility: { label: "Calculator", role: "group" },
+}), contract);
+assert.equal(validUtility.verdict, "host-admissible (static)", JSON.stringify(validUtility.findings));
+for (const [label, utility] of [
+  ["utility text 121", { text: "x".repeat(121) }],
+  ["utility text empty", { text: "" }],
+  ["utility text non-string", { text: 42 }],
+  ["utility text UTF-16", { text: "\u{1F600}".repeat(61) }],
+  ["utility a11y bounds and extra key", { accessibility: { label: "x".repeat(201), role: "x".repeat(33), extra: true } }],
+  ["utility a11y non-object", { accessibility: "Calculator" }],
+  ["utility a11y empty label", { accessibility: { label: "" } }],
+  ["utility a11y non-string role", { accessibility: { role: 42 } }],
+]) expectCode(label, withUtility(utility), "invalid-utility");
+
+expectCode("frontend path escapes", declarativeRepo(({ doc, product, root }) => {
+  write(join(root, "outside-frontend.json"), JSON.stringify(doc));
+  product.frontend.artifact.path = "../outside-frontend.json";
+}), "frontend-path-escapes");
+expectCode("frontend absolute path", declarativeRepo(({ product }) => {
+  product.frontend.artifact.path = "/etc/hosts";
+}), "frontend-path-escapes");
+expectCode("distribution path escapes", declarativeRepo(({ product, root }) => {
+  write(join(root, "outside.tgz"), "fixture distribution bytes");
+  product.distribution.artifact.path = "../outside.tgz";
+}), "distribution-path-escapes");
+expectCode("resource path escapes", declarativeRepo(({ doc, root }) => {
+  write(join(root, "outside.png"), "png");
+  doc.resources.push({ id: "img", path: "../outside.png", sha256: "a".repeat(64) });
+}), "resource-path-escapes");
+expectCode("schema path escapes", declarativeRepo(({ product, root }) => {
+  json(join(root, "note.schema.json"), { type: "object" });
+  product.backend.records[0].schemaPath = "../note.schema.json";
+}), "record-schema-escapes");
+expectCode("empty entry view", declarativeRepo(({ doc }) => {
+  delete doc.views[0].root; delete doc.views[0].states;
+}), "view-root-missing");
+expectCode("empty non-entry view", declarativeRepo(({ doc }) => {
+  doc.views.push({ id: "other" });
+}), "view-root-missing");
+expectCode("non-object view root", declarativeRepo(({ doc }) => {
+  doc.views[0].root = "home";
+}), "view-root-missing");
+
 // Calculator shape: React Native, dist/ and a tarball, no release/. It
 // must fail loudly for the missing release, not for being React Native.
 const calcRoot = join(base, `repo-${counter++}`);
@@ -138,6 +189,11 @@ expectCode("rn entry", declarativeRepo(({ product, root }) => {
   product.frontend = { mode: "react-native" }; product.backend = { records: [] }; product.permissions = [];
   json(join(root, "package.json"), { name: "rn", main: "./dist/gone.js", dependencies: { "react-native": "^0.82.0" } });
 }), "rn-entry-missing");
+expectCode("rn entry escapes", declarativeRepo(({ product, root }) => {
+  product.frontend = { mode: "react-native" }; product.backend = { records: [] }; product.permissions = [];
+  json(join(root, "package.json"), { name: "rn", main: "../outside-rn.js", dependencies: { "react-native": "^0.82.0" } });
+  write(join(root, "..", "outside-rn.js"), "export {}\n");
+}), "rn-entry-escapes");
 expectCode("unknown kind", declarativeRepo(({ product }) => { product.frontend = { mode: "mystery" }; }), "unknown-kind");
 
 // Theme: conformant package, and a planted hash failure.
@@ -164,7 +220,7 @@ expectCode("theme hash", themeRepo("d".repeat(64)), "theme-hash-mismatch");
 
 // Ledger wording keeps the fences.
 const ledger = renderLedger([ok, calc], contract, "2026-12-14T23:00:00.000Z");
-for (const phrase of ["not checked", "makes nothing downloadable", "Vault Notes only", "does not prove the host renders", "refuses to", "Single next action", "Kill criterion"]) {
+for (const phrase of ["not checked", "makes nothing downloadable", "Vault Notes only", "does not prove the host renders", "refuses to", "Single next action", "Kill criterion", "archive contents", "never inspected", "existence-only, not"]) {
   assert.ok(ledger.includes(phrase), `ledger must say: ${phrase}`);
 }
 

@@ -40,7 +40,12 @@ proves only that files exist, not that they are current. A pass does not
 prove the host renders anything and makes nothing downloadable;
 genuinely downloadable remains Vault Notes only. Catalogue, review,
 channel, distribution-trust, install and device gates are outside this
-tool.
+tool. Distribution artifact bytes are hash-matched to the manifest, but
+archive contents are never inspected, so nothing proves the tarball
+contains the frontend that was checked. Record schemas are
+existence-only, not parsed or validated. Declared artifact, resource,
+schema and React Native entry paths must resolve inside their intended
+root, and every declared declarative view must have an object root.
 
 ## Run
 

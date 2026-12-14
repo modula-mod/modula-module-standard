@@ -16,7 +16,7 @@
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -42,6 +42,17 @@ export function verifyContract(contract, hostSourceBytes) {
 
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const arr = (v) => (Array.isArray(v) ? v : []);
+
+// A declared package path must stay inside its intended root. Absolute
+// paths, the root itself, and .. escapes are findings, never followed.
+function containedPath(rootPath, declared) {
+  if (typeof declared !== "string" || !declared || declared.includes("\0") || isAbsolute(declared)) return null;
+  const root = resolve(rootPath);
+  const file = resolve(root, declared);
+  const rel = relative(root, file);
+  if (!rel || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return null;
+  return file;
+}
 
 function readJson(path) {
   try {
@@ -158,7 +169,8 @@ export function checkRepo({ name, path, sha }, contract) {
 
   const checkArtifact = (label, artifact, code = "artifact") => {
     if (!artifact?.path) { fail(`${code}-missing`, `${label} declares no path`); return null; }
-    const file = join(release, artifact.path);
+    const file = containedPath(release, artifact.path);
+    if (!file) { fail(`${code}-path-escapes`, `${label} path ${JSON.stringify(artifact.path)} resolves outside release/`); return null; }
     if (!existsSync(file)) { fail(`${code}-missing`, `${label} path release/${artifact.path} does not exist`); return null; }
     const bytes = readFileSync(file);
     if (artifact.sha256 && sha256(bytes) !== artifact.sha256) {
@@ -210,7 +222,11 @@ export function checkRepo({ name, path, sha }, contract) {
     }
     row.kind = "react-native";
     if (!pkg.main) fail("rn-entry-missing", "package.json declares no main");
-    else if (!existsSync(join(root, pkg.main))) fail("rn-entry-missing", `package.json main ${pkg.main} does not exist`);
+    else {
+      const entry = containedPath(root, pkg.main);
+      if (!entry) fail("rn-entry-escapes", `package.json main ${JSON.stringify(pkg.main)} resolves outside the repo`);
+      else if (!existsSync(entry)) fail("rn-entry-missing", `package.json main ${pkg.main} does not exist`);
+    }
     observations.push("React Native contribution; the declarative host contract was not applied and no host rendering was checked");
     return finish("packageable (static)", "fix the package findings above in that repo, then re-run this harness");
   }
@@ -282,6 +298,21 @@ export function checkRepo({ name, path, sha }, contract) {
     if (utilityIds.has(node.id)) bad("duplicate utility id");
     utilityIds.add(node.id);
     if (!declaredCaps.has(capability)) bad(`capability ${capability} is not declared`);
+    // JavaScript string length is UTF-16 code units, matching the host.
+    const bounded = (value, max) => typeof value === "string" && value.length >= 1 && value.length <= max;
+    if ("text" in node && !bounded(node.text, contract.utility.textMaxUtf16)) {
+      bad(`text must be a string of 1..${contract.utility.textMaxUtf16} UTF-16 units`);
+    }
+    if ("accessibility" in node) {
+      const a = node.accessibility;
+      const limits = contract.utility.accessibility;
+      if (!isObject(a)) bad("accessibility must be an object");
+      else {
+        if (!Object.keys(a).every((k) => limits.allowedKeys.includes(k))) bad(`accessibility keys outside the closed set: ${Object.keys(a).join(", ")}`);
+        if ("label" in a && !bounded(a.label, limits.labelMaxUtf16)) bad(`accessibility label must be a string of 1..${limits.labelMaxUtf16} UTF-16 units`);
+        if ("role" in a && !bounded(a.role, limits.roleMaxUtf16)) bad(`accessibility role must be a string of 1..${limits.roleMaxUtf16} UTF-16 units`);
+      }
+    }
     if (node.type === "utilityTimer") {
       if ("category" in node) bad("timer must not declare a category");
       if ("presets" in node) {
@@ -311,7 +342,10 @@ export function checkRepo({ name, path, sha }, contract) {
     if (node.fallback) walkNode(node.fallback, inTemplate);
   };
   for (const view of views) {
-    if (view?.root) walkNode(view.root);
+    // Stricter than the host parse, like entry-view-missing: a declared
+    // view with no object root has no components to admit.
+    if (!isObject(view?.root)) fail("view-root-missing", `view ${JSON.stringify(view?.id ?? null)} declares no object root`);
+    else walkNode(view.root);
     if (isObject(view?.states)) for (const state of Object.values(view.states)) walkNode(state);
   }
 
@@ -332,7 +366,10 @@ export function checkRepo({ name, path, sha }, contract) {
   const shipped = new Map();
   for (const record of arr(product.backend?.records)) {
     shipped.set(record.id, record);
-    if (!record.schemaPath || !existsSync(join(release, record.schemaPath))) {
+    const schemaFile = record.schemaPath ? containedPath(release, record.schemaPath) : null;
+    if (record.schemaPath && !schemaFile) {
+      fail("record-schema-escapes", `record ${record.id} schema path ${JSON.stringify(record.schemaPath)} resolves outside release/`);
+    } else if (!schemaFile || !existsSync(schemaFile)) {
       fail("record-schema-missing", `record ${record.id} schema release/${record.schemaPath ?? "?"} does not exist`);
     }
   }
@@ -385,7 +422,11 @@ export function renderLedger(rows, contract, generatedAt) {
     "server grants, catalogue, review, channel, distribution-trust,",
     "install or device gates, and it makes nothing downloadable.",
     "Genuinely downloadable remains Vault Notes only. Screenshot presence",
-    "proves only that files exist, not that they are current. Nothing in",
+    "proves only that files exist, not that they are current. Distribution",
+    "artifact bytes are hash-matched to the manifest, but archive contents",
+    "are never inspected, so nothing proves the tarball contains the",
+    "frontend that was checked. Record schemas are existence-only, not",
+    "parsed or validated. Nothing in",
     "the sampled repos was fixed or written by this slice.",
     "",
     "| Repository | Exact SHA | Kind | Verdict | Server grant | Screenshots |",

@@ -112,3 +112,24 @@ coreCrossContribution.extensionProduct.contributions = [structuredClone(vaultFor
 assert.ok(codes(validateModulaModuleManifest(coreCrossContribution)).includes('MODULE_CROSS_PRODUCT_CONTRIBUTION'), 'core modules cannot masquerade targeted contributions as core UI')
 
 console.log('module-standard security tests passed')
+
+// Panels and tabs: real contribution kinds, and surfaces must show a view.
+const panelManifest = structuredClone(vaultFormattingStandard21ManifestFixture)
+const panelBase = panelManifest.extensionProduct.contributions[0]
+panelManifest.extensionProduct.contributions = [
+  {...panelBase, kind: 'panel', viewId: `${panelManifest.id}.panel`},
+  {...panelBase, id: `${panelManifest.id}.tab`, kind: 'navigation.tab', viewId: `${panelManifest.id}.panel`},
+]
+delete panelManifest.extensionProduct.contributions[0].actionId
+delete panelManifest.extensionProduct.contributions[1].actionId
+assert.equal(validateModulaModuleManifest(panelManifest).valid, true, 'panel and navigation.tab contributions validate')
+
+const holePanel = structuredClone(panelManifest)
+delete holePanel.extensionProduct.contributions[0].viewId
+holePanel.extensionProduct.contributions[0].actionId = `${holePanel.id}.open`
+assert.ok(codes(validateModulaModuleManifest(holePanel)).includes('MISSING_SURFACE_VIEW'), 'a panel with no view is rejected')
+
+const engineCapability = structuredClone(vaultNotesManifestFixture)
+engineCapability.capabilities.push({id: 'ai.generate', required: true, reason: 'Generate text'})
+const engineIssue = validateModulaModuleManifest(engineCapability).issues.find(issue => issue.code === 'UNKNOWN_CAPABILITY')
+assert.match(engineIssue.message, /MPS manifest capabilities\.requires/, 'engine capability error says where it belongs')

@@ -19,3 +19,10 @@ Capability negotiation produces:
 - missing required capabilities;
 - unavailable optional capabilities;
 - final `canEnable` decision.
+
+Module capabilities are coarse (`ai`, `records`, `search`). Engine
+capabilities such as `ai.generate` and `voice.transcribe` are registered by
+MPS and declared in the product manifest's `capabilities.requires`; putting
+one here is rejected with a message saying so. Contribution kinds include
+`panel` and `navigation.tab` — surfaces a plugin or add-on ships, each
+referencing the view it renders.

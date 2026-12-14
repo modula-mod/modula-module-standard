@@ -15,7 +15,7 @@
 // harness refuses to run until the contract is re-reviewed.
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -52,6 +52,18 @@ function containedPath(rootPath, declared) {
   const rel = relative(root, file);
   if (!rel || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return null;
   return file;
+}
+
+// Lexical containment is not enough: a symlink inside the root can point
+// outside it. Existing targets must realpath inside the real root and be
+// regular files. Returns "escapes", "not-file", or null when acceptable.
+function existingFileProblem(rootPath, file) {
+  let realRoot, real;
+  try { realRoot = realpathSync(rootPath); real = realpathSync(file); }
+  catch { return "not-file"; }
+  const rel = relative(realRoot, real);
+  if (!rel || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return "escapes";
+  return statSync(real).isFile() ? null : "not-file";
 }
 
 function readJson(path) {
@@ -172,6 +184,9 @@ export function checkRepo({ name, path, sha }, contract) {
     const file = containedPath(release, artifact.path);
     if (!file) { fail(`${code}-path-escapes`, `${label} path ${JSON.stringify(artifact.path)} resolves outside release/`); return null; }
     if (!existsSync(file)) { fail(`${code}-missing`, `${label} path release/${artifact.path} does not exist`); return null; }
+    const problem = existingFileProblem(release, file);
+    if (problem === "escapes") { fail(`${code}-path-escapes`, `${label} path ${JSON.stringify(artifact.path)} resolves outside release/`); return null; }
+    if (problem) { fail(`${code}-not-file`, `${label} path release/${artifact.path} is not a regular file`); return null; }
     const bytes = readFileSync(file);
     if (artifact.sha256 && sha256(bytes) !== artifact.sha256) {
       fail(`${code}-hash-mismatch`, `${label} release/${artifact.path} does not hash to the declared SHA-256`);
@@ -226,6 +241,8 @@ export function checkRepo({ name, path, sha }, contract) {
       const entry = containedPath(root, pkg.main);
       if (!entry) fail("rn-entry-escapes", `package.json main ${JSON.stringify(pkg.main)} resolves outside the repo`);
       else if (!existsSync(entry)) fail("rn-entry-missing", `package.json main ${pkg.main} does not exist`);
+      else if (existingFileProblem(root, entry) === "escapes") fail("rn-entry-escapes", `package.json main ${JSON.stringify(pkg.main)} resolves outside the repo`);
+      else if (existingFileProblem(root, entry)) fail("rn-entry-not-file", `package.json main ${pkg.main} is not a regular file`);
     }
     observations.push("React Native contribution; the declarative host contract was not applied and no host rendering was checked");
     return finish("packageable (static)", "fix the package findings above in that repo, then re-run this harness");
@@ -371,6 +388,10 @@ export function checkRepo({ name, path, sha }, contract) {
       fail("record-schema-escapes", `record ${record.id} schema path ${JSON.stringify(record.schemaPath)} resolves outside release/`);
     } else if (!schemaFile || !existsSync(schemaFile)) {
       fail("record-schema-missing", `record ${record.id} schema release/${record.schemaPath ?? "?"} does not exist`);
+    } else if (existingFileProblem(release, schemaFile) === "escapes") {
+      fail("record-schema-escapes", `record ${record.id} schema path ${JSON.stringify(record.schemaPath)} resolves outside release/`);
+    } else if (existingFileProblem(release, schemaFile)) {
+      fail("record-schema-not-file", `record ${record.id} schema release/${record.schemaPath} is not a regular file`);
     }
   }
   for (const type of recordTypes) {

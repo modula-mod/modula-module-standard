@@ -2,7 +2,7 @@
 // per kind, then a planted failure for every rule class the harness can
 // report. Fixtures are built in a temp directory; no real repo is read.
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkRepo, loadContract, renderLedger, runConformance, sha256, verifyContract } from "../conformance/harness.mjs";
@@ -164,6 +164,28 @@ expectCode("non-object view root", declarativeRepo(({ doc }) => {
   doc.views[0].root = "home";
 }), "view-root-missing");
 
+
+// Symlinks and directories: lexical containment alone false-passed these.
+expectCode("frontend symlink escapes", declarativeRepo(({ doc, product, root }) => {
+  write(join(root, "outside-frontend.json"), JSON.stringify(doc));
+  mkdirSync(join(root, "release"), { recursive: true });
+  symlinkSync(join(root, "outside-frontend.json"), join(root, "release/link.json"));
+  product.frontend.artifact.path = "link.json";
+}), "frontend-path-escapes");
+expectCode("distribution directory", declarativeRepo(({ product, root }) => {
+  mkdirSync(join(root, "release/distribution-dir"), { recursive: true });
+  product.distribution.artifact.path = "distribution-dir";
+}), "distribution-not-file");
+expectCode("schema symlink escapes", declarativeRepo(({ product, root }) => {
+  json(join(root, "outside.schema.json"), { type: "object" });
+  mkdirSync(join(root, "release/schemas"), { recursive: true });
+  symlinkSync(join(root, "outside.schema.json"), join(root, "release/schemas/link.schema.json"));
+  product.backend.records[0].schemaPath = "schemas/link.schema.json";
+}), "record-schema-escapes");
+expectCode("schema directory", declarativeRepo(({ product }) => {
+  product.backend.records[0].schemaPath = "schemas";
+}), "record-schema-not-file");
+
 // Calculator shape: React Native, dist/ and a tarball, no release/. It
 // must fail loudly for the missing release, not for being React Native.
 const calcRoot = join(base, `repo-${counter++}`);
@@ -194,6 +216,17 @@ expectCode("rn entry escapes", declarativeRepo(({ product, root }) => {
   json(join(root, "package.json"), { name: "rn", main: "../outside-rn.js", dependencies: { "react-native": "^0.82.0" } });
   write(join(root, "..", "outside-rn.js"), "export {}\n");
 }), "rn-entry-escapes");
+expectCode("rn entry symlink escapes", declarativeRepo(({ product, root }) => {
+  product.frontend = { mode: "react-native" }; product.backend = { records: [] }; product.permissions = [];
+  json(join(root, "package.json"), { name: "rn", main: "link.js", dependencies: { "react-native": "^0.82.0" } });
+  write(join(root, "..", "outside-rn.js"), "export {}\n");
+  symlinkSync(join(root, "..", "outside-rn.js"), join(root, "link.js"));
+}), "rn-entry-escapes");
+expectCode("rn entry directory", declarativeRepo(({ product, root }) => {
+  product.frontend = { mode: "react-native" }; product.backend = { records: [] }; product.permissions = [];
+  json(join(root, "package.json"), { name: "rn", main: "dist", dependencies: { "react-native": "^0.82.0" } });
+  mkdirSync(join(root, "dist"), { recursive: true });
+}), "rn-entry-not-file");
 expectCode("unknown kind", declarativeRepo(({ product }) => { product.frontend = { mode: "mystery" }; }), "unknown-kind");
 
 // Theme: conformant package, and a planted hash failure.

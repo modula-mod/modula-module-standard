@@ -1,0 +1,94 @@
+{
+  "generatedAt": "2026-12-14T23:29:24.967Z",
+  "contract": {
+    "commit": "0cb5b7f71248bd72a98e9cc108217238b84e1d7e",
+    "path": "ios/Modula/ModuleRuntime/ProductUIDocument.swift",
+    "repository": "modula-mod/modula-native",
+    "sha256": "17611b0957073ddcb5a10fdb42097b7eec5e5c607a9e108bf39eb0e8cdf43ff0"
+  },
+  "rows": [
+    {
+      "repository": "modula-mod/modula-crm",
+      "sha": "297fb84fdfb959c5398f43bdd2ad007f0fc6f9bd",
+      "kind": "declarative",
+      "verdict": "host-admissible (static)",
+      "serverGrant": "not checked",
+      "screenshots": "3 file(s) present (currency not checked)",
+      "findings": [],
+      "observations": [
+        "17 view(s), 17 route(s), 32 action(s), 64257 frontend bytes",
+        "record types: company, contact, deal"
+      ],
+      "nextAction": null,
+      "productId": "digital.modula.crm",
+      "version": "3.0.0-dev.1"
+    },
+    {
+      "repository": "modula-mod/modula-kanban",
+      "sha": "ee3f06f3f517736dd4ae948e0f38315987296213",
+      "kind": "declarative",
+      "verdict": "host-admissible (static)",
+      "serverGrant": "not checked",
+      "screenshots": "3 file(s) present (currency not checked)",
+      "findings": [],
+      "observations": [
+        "6 view(s), 6 route(s), 12 action(s), 28119 frontend bytes",
+        "record types: card"
+      ],
+      "nextAction": null,
+      "productId": "digital.modula.kanban",
+      "version": "3.0.0-dev.1"
+    },
+    {
+      "repository": "modula-mod/modula-panel-calculator",
+      "sha": "807b5dac54ffc11745527bc9dca3a2f37ae1aae0",
+      "kind": "declarative panel",
+      "verdict": "host-admissible (static)",
+      "serverGrant": "not checked",
+      "screenshots": "3 file(s) present (currency not checked)",
+      "findings": [],
+      "observations": [
+        "1 view(s), 1 route(s), 0 action(s), 2125 frontend bytes"
+      ],
+      "nextAction": null,
+      "productId": "digital.modula.panel.calculator",
+      "version": "4.0.0-dev.1"
+    },
+    {
+      "repository": "modula-mod/modula-theme-ember",
+      "sha": "0601fc023316e973e9614e5e6c3b42f4ca4aff26",
+      "kind": "theme",
+      "verdict": "theme-package conformant (static)",
+      "serverGrant": "not checked",
+      "screenshots": "none found",
+      "findings": [],
+      "observations": [
+        "the Product UI host contract does not apply to a theme; native theme application was not checked"
+      ],
+      "nextAction": null,
+      "productId": "digital.modula.themes.ember",
+      "version": "1.0.0"
+    },
+    {
+      "repository": "modula-mod/modula-calculator",
+      "sha": "44bde102152fc2df9d3aff15b8b0982034b94dbd",
+      "kind": "react-native",
+      "verdict": "blocked",
+      "serverGrant": "not checked",
+      "screenshots": "3 file(s) present (currency not checked)",
+      "findings": [
+        {
+          "code": "missing-release",
+          "detail": "no release/ directory at the recorded SHA"
+        }
+      ],
+      "observations": [
+        "React Native contribution; judged on package shape, not on the declarative host contract"
+      ],
+      "nextAction": {
+        "owner": "modula-mod/modula-calculator",
+        "action": "add a release/ package (modula.product.json, module.manifest.json, distribution artifact with matching SHA-256) in that repo, then re-run this harness"
+      }
+    }
+  ]
+}

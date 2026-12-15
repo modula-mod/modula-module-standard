@@ -1,0 +1,76 @@
+name: contribution-validate
+
+# One reusable real-validator gate for contribution repos, instead of a
+# bespoke manifest check per repo. It executes the pinned server manifest
+# and frontend validators, PR #5's conformance harness for release
+# packages, declared-entry-point checks, and the pinned native
+# capability/action facts. See conformance/CI.md. Static only: a pass
+# never claims rendering, a server grant, install or downloadability.
+#
+# The pins below must match SERVER_PIN / NATIVE_PIN in
+# conformance/ci-validate.mjs; the validator refuses any other checkout,
+# so drift fails loudly instead of validating against unreviewed code.
+
+on:
+  workflow_call:
+    inputs:
+      standard-ref:
+        description: Ref of modula-module-standard carrying conformance/ci-validate.mjs. Pin a SHA.
+        type: string
+        default: main
+      build-command:
+        description: >-
+          Optional caller-owned install/build command, run in the
+          contribution checkout before validation so declared build
+          products (dist/) exist to be checked. Empty when build
+          products are tracked. This is the only step that executes
+          contribution code, and it is the caller's own command.
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  real-validators:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: contribution
+      - uses: actions/checkout@v4
+        with:
+          repository: modula-mod/modula-module-standard
+          ref: ${{ inputs.standard-ref }}
+          path: modula-ci/standard
+      - uses: actions/checkout@v4
+        with:
+          repository: modula-mod/modula-latest
+          ref: efd1d5f0216698e7fb9b2956200157940b425c9c
+          path: modula-ci/server
+          sparse-checkout: |
+            packages/greenfield-module-manifest
+            packages/greenfield-product-standard
+            packages/greenfield-module-ui-contracts
+            packages/greenfield-contracts/src
+      - uses: actions/checkout@v4
+        with:
+          repository: modula-mod/modula-native
+          ref: 0cb5b7f71248bd72a98e9cc108217238b84e1d7e
+          path: modula-ci/native
+          sparse-checkout: |
+            ios/Modula/ModuleRuntime
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Caller build (only when build products are not tracked)
+        if: inputs.build-command != ''
+        working-directory: contribution
+        run: ${{ inputs.build-command }}
+      - name: Real validators
+        run: >-
+          node modula-ci/standard/conformance/ci-validate.mjs
+          --repo contribution
+          --server modula-ci/server
+          --native modula-ci/native
+          --name "${{ github.repository }}"

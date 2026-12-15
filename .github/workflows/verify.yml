@@ -6,8 +6,31 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # Pinned sources for tests/ci-validate.test.mjs, which executes the
+      # real server validators and refuses any other checkout. The pins
+      # must match conformance/ci-validate.mjs.
+      - uses: actions/checkout@v4
+        with:
+          repository: modula-mod/modula-latest
+          ref: efd1d5f0216698e7fb9b2956200157940b425c9c
+          path: .modula-ci/server
+          sparse-checkout: |
+            packages/greenfield-module-manifest
+            packages/greenfield-product-standard
+            packages/greenfield-module-ui-contracts
+            packages/greenfield-contracts/src
+      - uses: actions/checkout@v4
+        with:
+          repository: modula-mod/modula-native
+          ref: 0cb5b7f71248bd72a98e9cc108217238b84e1d7e
+          path: .modula-ci/native
+          sparse-checkout: |
+            ios/Modula/ModuleRuntime
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with: {node-version: 24, cache: pnpm}
       - run: pnpm install --frozen-lockfile
       - run: pnpm verify
+        env:
+          MODULA_CI_SERVER: .modula-ci/server
+          MODULA_CI_NATIVE: .modula-ci/native

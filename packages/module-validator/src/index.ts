@@ -428,7 +428,14 @@ function validateCapabilities(value: unknown, path: string, add: AddIssue) {
       continue
     }
     checkString(capability.id, `${path}[${index}].id`, 1, 120, add)
-    if (typeof capability.id === 'string' && !ALLOWED_CAPABILITIES.has(capability.id)) add(`${path}[${index}].id`, 'UNKNOWN_CAPABILITY', `Unknown capability ${capability.id}`)
+    if (typeof capability.id === 'string' && !ALLOWED_CAPABILITIES.has(capability.id)) {
+      // Engine capabilities are real, but they belong to the MPS manifest.
+      // Saying only "unknown" sent authors hunting for a spelling mistake.
+      const hint = capability.id.includes('.')
+        ? ` Module capabilities are coarse (ai, records, search); engine capabilities such as ${capability.id} are declared in the MPS manifest capabilities.requires.`
+        : ` Allowed: ${[...ALLOWED_CAPABILITIES].join(', ')}.`
+      add(`${path}[${index}].id`, 'UNKNOWN_CAPABILITY', `Unknown capability ${capability.id}.${hint}`)
+    }
     checkString(capability.reason, `${path}[${index}].reason`, 1, 500, add)
     if (typeof capability.required !== 'boolean') add(`${path}[${index}].required`, 'INVALID_BOOLEAN', 'required must be boolean')
     if (capability.required === false) checkString(capability.degradedBehavior, `${path}[${index}].degradedBehavior`, 1, 500, add)
@@ -1271,13 +1278,18 @@ function validateExtensionContribution(value: unknown, path: string, productId: 
   )
   validateNamespacedId(value.id, `${path}.id`, productId, add)
   checkString(value.title, `${path}.title`, 1, 160, add)
-  if (!EXTENSION_CONTRIBUTION_KINDS.has(String(value.kind))) add(`${path}.kind`, 'INVALID_EXTENSION_CONTRIBUTION_KIND', 'Unsupported extension contribution kind')
+  if (!EXTENSION_CONTRIBUTION_KINDS.has(String(value.kind))) add(`${path}.kind`, 'INVALID_EXTENSION_CONTRIBUTION_KIND', `Unsupported extension contribution kind ${String(value.kind)}. Allowed: ${MODULA_EXTENSION_CONTRIBUTION_KINDS.join(', ')}.`)
   validateSafeContractId(value.extensionPoint, `${path}.extensionPoint`, add)
   for (const field of ['actionId', 'functionId', 'viewId', 'widgetId'] as const) {
     if (value[field] !== undefined) validateNamespacedId(value[field], `${path}.${field}`, productId, add)
   }
   if (![value.actionId, value.functionId, value.viewId, value.widgetId].some(item => typeof item === 'string')) {
     add(path, 'MISSING_CONTRIBUTION_CONTRACT', 'A contribution must reference a declared action, function, view, or widget contract')
+  }
+  // A panel or tab that points only at an action claims a surface and renders
+  // nothing. Surfaces reference the view they show.
+  if ((value.kind === 'panel' || value.kind === 'navigation.tab') && typeof value.viewId !== 'string') {
+    add(`${path}.viewId`, 'MISSING_SURFACE_VIEW', `A ${String(value.kind)} contribution must reference the view it renders (viewId).`)
   }
   if (value.requiredCapability !== undefined) validateSafeContractId(value.requiredCapability, `${path}.requiredCapability`, add)
   if (value.priority !== undefined) validateIntegerRange(value.priority, `${path}.priority`, -1000, 1000, add)
@@ -1701,6 +1713,48 @@ function validateCrossContracts(input: Record<string, unknown>, add: AddIssue) {
   }
   if (Array.isArray(input.ai) && input.ai.length > 0 && !capabilities.has('ai')) add('$.ai', 'AI_CAPABILITY_NOT_DECLARED', 'AI integrations require ai capability')
   if (Array.isArray(input.search) && input.search.length > 0 && !capabilities.has('search')) add('$.search', 'SEARCH_CAPABILITY_NOT_DECLARED', 'Search definitions require search capability')
+
+  // A contribution reference is a claim about this manifest, not a free-form
+  // label: a panel whose viewId names no declared view claims a surface and
+  // renders nothing, and the same holds for an action, function or widget
+  // that was never declared. Resolve every reference against the registry
+  // that owns it. Widgets live in widgetRegistry.items; the other three are
+  // top-level definition arrays.
+  if (isRecord(input.extensionProduct) && Array.isArray(input.extensionProduct.contributions)) {
+    const references = [
+      {field: 'actionId', label: 'action', code: 'UNKNOWN_ACTION', declared: declaredIds(input.actions)},
+      {field: 'functionId', label: 'function', code: 'UNKNOWN_FUNCTION', declared: declaredIds(input.functions)},
+      {field: 'viewId', label: 'view', code: 'UNKNOWN_VIEW', declared: declaredIds(input.views)},
+      {
+        field: 'widgetId',
+        label: 'widget',
+        code: 'UNKNOWN_WIDGET',
+        declared: declaredIds(isRecord(input.widgetRegistry) ? input.widgetRegistry.items : undefined),
+      },
+    ] as const
+    input.extensionProduct.contributions.forEach((contribution, index) => {
+      if (!isRecord(contribution)) return
+      for (const reference of references) {
+        const id = contribution[reference.field]
+        if (typeof id !== 'string' || reference.declared.has(id)) continue
+        const declared = reference.declared.size > 0 ? ` Declared ${reference.label}s: ${[...reference.declared].join(', ')}.` : ` This manifest declares no ${reference.label}s.`
+        add(
+          `$.extensionProduct.contributions[${index}].${reference.field}`,
+          reference.code,
+          `Contribution ${reference.field} ${id} must reference a declared ${reference.label} in this manifest.${declared}`,
+        )
+      }
+    })
+  }
+}
+
+function declaredIds(value: unknown): Set<string> {
+  const ids = new Set<string>()
+  if (!Array.isArray(value)) return ids
+  for (const item of value) {
+    if (isRecord(item) && typeof item.id === 'string') ids.add(item.id)
+  }
+  return ids
 }
 
 function scanProhibitedFields(value: unknown, path: string, add: AddIssue) {

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
 import {
   vaultFormattingStandard21ManifestFixture,
   vaultNotesManifestFixture,
@@ -110,5 +111,87 @@ assert.ok(codes(validateModulaModuleManifest(arbitraryTarget)).includes('UNKNOWN
 const coreCrossContribution = structuredClone(vaultNotesStandard21ManifestFixture)
 coreCrossContribution.extensionProduct.contributions = [structuredClone(vaultFormattingStandard21ManifestFixture.extensionProduct.contributions[0])]
 assert.ok(codes(validateModulaModuleManifest(coreCrossContribution)).includes('MODULE_CROSS_PRODUCT_CONTRIBUTION'), 'core modules cannot masquerade targeted contributions as core UI')
+
+// Panels and tabs: real contribution kinds, and surfaces must show a view
+// this manifest actually declares. The formatting fixture declares no views,
+// so declare one rather than inventing an id that resolves to nothing.
+const panelManifest = structuredClone(vaultFormattingStandard21ManifestFixture)
+const panelViewId = `${panelManifest.id}.view.panel`
+panelManifest.views = [
+  {id: panelViewId, type: 'dashboard', title: 'Formatting Panel', permissions: [], layout: {kind: 'dashboard'}},
+]
+const panelBase = panelManifest.extensionProduct.contributions[0]
+panelManifest.extensionProduct.contributions = [
+  {...panelBase, kind: 'panel', viewId: panelViewId},
+  {...panelBase, id: `${panelManifest.id}.tab`, kind: 'navigation.tab', viewId: panelViewId},
+]
+delete panelManifest.extensionProduct.contributions[0].functionId
+delete panelManifest.extensionProduct.contributions[1].functionId
+assert.equal(validateModulaModuleManifest(panelManifest).valid, true, 'panel and navigation.tab contributions referencing a declared view validate')
+
+const holePanel = structuredClone(panelManifest)
+delete holePanel.extensionProduct.contributions[0].viewId
+holePanel.extensionProduct.contributions[0].functionId = holePanel.functions[0].id
+assert.ok(codes(validateModulaModuleManifest(holePanel)).includes('MISSING_SURFACE_VIEW'), 'a panel with no view is rejected')
+
+// Review probe for PR #6: a well-formed viewId that names no declared view
+// used to validate cleanly.
+for (const index of [0, 1]) {
+  const danglingSurface = structuredClone(panelManifest)
+  danglingSurface.extensionProduct.contributions[index].viewId = `${danglingSurface.id}.does-not-exist`
+  const result = validateModulaModuleManifest(danglingSurface)
+  assert.equal(result.valid, false, 'a surface pointing at an undeclared view is invalid')
+  assert.ok(codes(result).includes('UNKNOWN_VIEW'), 'a surface pointing at an undeclared view is rejected')
+}
+
+const viewlessPanel = structuredClone(panelManifest)
+viewlessPanel.views = []
+assert.ok(codes(validateModulaModuleManifest(viewlessPanel)).includes('UNKNOWN_VIEW'), 'a panel on a manifest with no declared views is rejected')
+
+// The other contribution references resolve the same way, against the
+// registry that owns each one.
+const resolvedRefs = structuredClone(panelManifest)
+resolvedRefs.actions = [
+  {
+    id: `${resolvedRefs.id}.action.open`,
+    title: 'Open Formatting',
+    permissions: [],
+    confirmationPolicy: {required: false, policyMode: 'observe'},
+    sideEffects: [],
+    audit: {event: 'formatting.open-requested', includeInput: false},
+  },
+]
+resolvedRefs.widgetRegistry.items = [
+  {id: `${resolvedRefs.id}.widget.board`, title: 'Formatting', surface: 'board', viewId: panelViewId, permissions: []},
+]
+resolvedRefs.extensionProduct.contributions.push(
+  {...panelBase, id: `${resolvedRefs.id}.contribution.open`, kind: 'toolbar.action', actionId: resolvedRefs.actions[0].id},
+  {...panelBase, id: `${resolvedRefs.id}.contribution.widget`, kind: 'widget', widgetId: resolvedRefs.widgetRegistry.items[0].id},
+)
+delete resolvedRefs.extensionProduct.contributions[2].functionId
+delete resolvedRefs.extensionProduct.contributions[3].functionId
+assert.equal(validateModulaModuleManifest(resolvedRefs).valid, true, 'declared action and widget references validate, as the fixture function reference already did')
+
+for (const [field, code] of [['actionId', 'UNKNOWN_ACTION'], ['functionId', 'UNKNOWN_FUNCTION'], ['widgetId', 'UNKNOWN_WIDGET']]) {
+  const dangling = structuredClone(resolvedRefs)
+  dangling.extensionProduct.contributions[0][field] = `${dangling.id}.does-not-exist`
+  const result = validateModulaModuleManifest(dangling)
+  assert.equal(result.valid, false, `an undeclared ${field} is invalid`)
+  assert.ok(codes(result).includes(code), `an undeclared ${field} is rejected with ${code}`)
+}
+
+const engineCapability = structuredClone(vaultNotesManifestFixture)
+engineCapability.capabilities.push({id: 'ai.generate', required: true, reason: 'Generate text'})
+const engineIssue = validateModulaModuleManifest(engineCapability).issues.find(issue => issue.code === 'UNKNOWN_CAPABILITY')
+assert.match(engineIssue.message, /MPS manifest capabilities\.requires/, 'engine capability error says where it belongs')
+
+// The schema carries the same surface rule the validator does; resolving the
+// reference against declared views is the validator's half.
+const schema21 = JSON.parse(readFileSync(new URL('../schemas/module-manifest-2.1.schema.json', import.meta.url), 'utf8'))
+assert.deepEqual(
+  schema21.$defs.contribution.allOf,
+  [{if: {properties: {kind: {enum: ['panel', 'navigation.tab']}}, required: ['kind']}, then: {required: ['viewId']}}],
+  'schema requires viewId for panel and navigation.tab',
+)
 
 console.log('module-standard security tests passed')

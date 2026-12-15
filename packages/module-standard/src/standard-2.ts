@@ -15,8 +15,13 @@ export const MODULA_EXTENSION_PRODUCT_KINDS = [
 
 export type ModulaExtensionProductKind = (typeof MODULA_EXTENSION_PRODUCT_KINDS)[number]
 
+// Panels and tabs are contribution surfaces, not product kinds: a plugin or
+// add-on ships them, one versioned release at a time. This list and MPS
+// CONTRIBUTION_KINDS are the same vocabulary on purpose.
 export const MODULA_EXTENSION_CONTRIBUTION_KINDS = [
   'view.section',
+  'panel',
+  'navigation.tab',
   'toolbar.action',
   'editor.command',
   'editor.attachment',

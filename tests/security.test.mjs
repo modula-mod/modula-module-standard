@@ -185,6 +185,22 @@ engineCapability.capabilities.push({id: 'ai.generate', required: true, reason: '
 const engineIssue = validateModulaModuleManifest(engineCapability).issues.find(issue => issue.code === 'UNKNOWN_CAPABILITY')
 assert.match(engineIssue.message, /MPS manifest capabilities\.requires/, 'engine capability error says where it belongs')
 
+// Governed Record Media v1 (pending): the coarse module capability stays
+// records, and the media ids belong to the MPS frontend artifact, not the
+// module manifest or MPS capabilities.requires. Versioned and unversioned
+// spellings are both rejected, and the hint says so.
+for (const id of ['media.recordImage@1', 'media.playback@1', 'media.recordImage', 'media.playback']) {
+  const mediaCapability = structuredClone(vaultNotesManifestFixture)
+  mediaCapability.capabilities.push({id, required: true, reason: 'Play record media'})
+  const result = validateModulaModuleManifest(mediaCapability)
+  assert.equal(result.valid, false, `${id} in the module manifest is invalid`)
+  const issue = result.issues.find(issue => issue.code === 'UNKNOWN_CAPABILITY')
+  assert.ok(issue, `${id} is rejected with UNKNOWN_CAPABILITY`)
+  assert.match(issue.message, /coarse \(records\)/, `${id} hint keeps the coarse capability records`)
+  assert.match(issue.message, /MPS frontend artifact/, `${id} hint names the MPS frontend artifact`)
+  assert.doesNotMatch(issue.message, /capabilities\.requires/, `${id} hint does not send authors to capabilities.requires`)
+}
+
 // The schema carries the same surface rule the validator does; resolving the
 // reference against declared views is the validator's half.
 const schema21 = JSON.parse(readFileSync(new URL('../schemas/module-manifest-2.1.schema.json', import.meta.url), 'utf8'))

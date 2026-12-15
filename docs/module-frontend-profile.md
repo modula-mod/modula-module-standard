@@ -84,3 +84,63 @@ If a product cannot express a reusable behavior with existing MPS primitives:
 6. then consume the new versioned primitive from the product.
 
 Product-specific escape hatches are not permitted.
+
+## Governed Record Media v1 — pending, not host support
+
+As of 2026-12-15 the declarative Governed Record Media v1 contract exists
+only in unmerged pull requests: server `modula-mod/modula-latest` #516 at
+`acbd89b20020cb3de2ef8f60164ed186be41ed29` (draft, dirty against a moved
+base, no check runs on that head, so it must be restacked and re-reviewed,
+not assumed) and native `modula-mod/modula-native` #795 at
+`4dbba8c9388942883221bc83028fa86e0233ac92` (draft; code review done,
+exact-head Mac compile still owed). Nothing below claims a merged, compiled,
+deployed, downloadable or phone-proven capability, and a module must not
+ship relying on it until those gates land. MPS remains authoritative for the
+exhaustive node, query and action shape; this profile records only the
+module-facing boundaries, deliberately without duplicating that schema.
+
+- A governed image node declares `media.recordImage@1`, a governed media
+  node `media.playback@1`, each required or optional in the MPS frontend
+  artifact, with a `recordMedia` binding and role at `contractVersion: "1"`.
+  The coarse module capability stays `records`; the media ids are rejected
+  in the module manifest (see `module-capabilities.md`). Media is named by
+  record and role, never by URL: in an artifact declaring either capability
+  the stricter server rule allows an ungoverned `image`/`media` node only as
+  an image carrying exactly `type` plus a declared `resource` — no `url`, no
+  record URL field, no resource `media`. Non-governed artifacts are unchanged.
+- An optional capability requires an artifact-declared `fallback`; a required
+  one forbids it. That is not the host's runtime unavailable state: a missing,
+  unready, wrong-kind or missing-derivative binding renders an honest
+  unavailable state (poster or preview frame when present), never a
+  placeholder video and never another asset.
+- At most one playback node per view, states and fallback included, and never
+  inside a repeating record template. Grid and query-bound players are
+  unresolved in the pending reviews and must not be presented as proven safe.
+- Attach is a `media.attach` action carrying `mediaAttach` (role, accept,
+  cardinality, source), with the host owning picking, upload and binding. No
+  new attach capability is checked; see `module-capabilities.md`. There is no
+  transcoding, HLS or chunked upload, and codec playability is not guaranteed.
+- `continueWatching` is accepted as shape only and refused at runtime: the
+  pending server answers any such list request with
+  `CAPABILITY_UNAVAILABLE` rather than an unscoped list. `progress: "account"`
+  is likewise shape only — the pending server has no progress table, endpoint
+  or DTO field — so account progress and a continue shelf must not be claimed
+  or templated on. `device` (real code in the pending native PR) and `none`
+  are the only honest progress modes.
+- React Native is the planned destination, not an available one. The
+  implemented RN bridge has no governed media, no `records.query@1` and no
+  `function.invoke`; the planned host component reuses this same server
+  contract, with JavaScript naming record, role and bounded presentation and
+  never receiving a URL, asset path or token. Until it exists, declarative
+  Governed Record Media v1 is the fallback contract, pending its gates above,
+  and the media capabilities must never be registered as RN-bridge-supported.
+
+Conformance is deliberately unchanged by this section.
+`conformance/host-contract.json` and `host-runtime.json` are hand-reviewed,
+hash-pinned snapshots of one landed native commit, the CI gate refuses any
+other server or native pin, and `supportedCapabilities` is the gate itself —
+there is no pending slot. Adding the media capabilities there would claim
+host support the pinned sources do not have. They enter conformance only by
+the existing bump rule in `conformance/CI.md`: after the server and native
+work lands, re-review both snapshots against the new sources and update
+hashes and every pin site in one pull request.

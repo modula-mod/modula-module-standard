@@ -25,4 +25,5 @@ capabilities such as `ai.generate` and `voice.transcribe` are registered by
 MPS and declared in the product manifest's `capabilities.requires`; putting
 one here is rejected with a message saying so. Contribution kinds include
 `panel` and `navigation.tab` — surfaces a plugin or add-on ships, each
-referencing the view it renders.
+referencing a view declared in their own manifest; the validator rejects
+an undeclared view, action, function or widget reference.

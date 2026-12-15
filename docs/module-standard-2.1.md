@@ -34,6 +34,8 @@ Any product, including an extension, may expose namespaced extension points. Eac
 Contributions are declarative references to existing action, function, view, or widget contracts. Standard kinds are:
 
 - `view.section`
+- `panel`
+- `navigation.tab`
 - `toolbar.action`
 - `editor.command`
 - `editor.attachment`
@@ -46,6 +48,27 @@ Contributions are declarative references to existing action, function, view, or 
 - `search.provider`
 - `composer.tool`
 - `background.action`
+
+`panel` and `navigation.tab` are contribution surfaces, not product kinds:
+a plugin or add-on ships them, and each must reference, through `viewId`, a
+view declared in its own manifest. The validator resolves every contribution
+reference — `viewId` against `views`, `actionId` against `actions`,
+`functionId` against `functions`, and `widgetId` against
+`widgetRegistry.items` — and rejects a well-formed id that names nothing
+declared (`UNKNOWN_VIEW`, `UNKNOWN_ACTION`, `UNKNOWN_FUNCTION`,
+`UNKNOWN_WIDGET`). A surface that points at no declared view would claim
+space in the host and render nothing.
+
+Contribution kinds are the same vocabulary as MPS `CONTRIBUTION_KINDS`, but
+the target vocabulary is not, and that divergence is recorded here rather
+than left silent. In this standard `extensionPoint` is a dotted contract id
+naming a point the target product declares (for example
+`digital.modula.vault-notes.editor.command`), and the version constraint
+lives separately in `targets[].versionRange`. MPS uses a versioned
+`owner/point@major` form, which this standard's id pattern cannot express.
+The two forms are not interchangeable and no conversion between them is
+defined or claimed here; aligning them is a cross-standard decision still
+owed, not something either standard should settle alone.
 
 An allowed UI contribution is not a data grant. The host must independently check installation state, target compatibility, declared contribution, capability grant, resource ownership, platform, and invocation scope.
 

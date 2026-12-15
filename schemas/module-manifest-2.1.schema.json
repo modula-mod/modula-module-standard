@@ -138,6 +138,13 @@
       "anyOf": [
         {"required": ["actionId"]}, {"required": ["functionId"]}, {"required": ["viewId"]}, {"required": ["widgetId"]}
       ],
+      "$comment": "JSON Schema cannot resolve a reference against another section: the module validator rejects a viewId, actionId, functionId or widgetId that names nothing this manifest declares.",
+      "allOf": [
+        {
+          "if": {"properties": {"kind": {"enum": ["panel", "navigation.tab"]}}, "required": ["kind"]},
+          "then": {"required": ["viewId"]}
+        }
+      ],
       "properties": {
         "id": {"$ref": "#/$defs/productId"},
         "title": {"type": "string", "minLength": 1, "maxLength": 160},

@@ -431,9 +431,16 @@ function validateCapabilities(value: unknown, path: string, add: AddIssue) {
     if (typeof capability.id === 'string' && !ALLOWED_CAPABILITIES.has(capability.id)) {
       // Engine capabilities are real, but they belong to the MPS manifest.
       // Saying only "unknown" sent authors hunting for a spelling mistake.
-      const hint = capability.id.includes('.')
-        ? ` Module capabilities are coarse (ai, records, search); engine capabilities such as ${capability.id} are declared in the MPS manifest capabilities.requires.`
-        : ` Allowed: ${[...ALLOWED_CAPABILITIES].join(', ')}.`
+      // Governed Record Media ids are the one dotted family that does not
+      // belong in capabilities.requires either: they are declared required
+      // or optional in the MPS frontend artifact, and the coarse module
+      // capability stays records. Pointing authors at the MPS manifest
+      // would send them to the wrong file.
+      const hint = /^media\.(?:recordImage|playback)(?:@1)?$/.test(capability.id)
+        ? ` Module capabilities are coarse (records); declare media.recordImage@1 or media.playback@1 as required or optional in the MPS frontend artifact, with server grants still checked per request.`
+        : capability.id.includes('.')
+          ? ` Module capabilities are coarse (ai, records, search); engine capabilities such as ${capability.id} are declared in the MPS manifest capabilities.requires.`
+          : ` Allowed: ${[...ALLOWED_CAPABILITIES].join(', ')}.`
       add(`${path}[${index}].id`, 'UNKNOWN_CAPABILITY', `Unknown capability ${capability.id}.${hint}`)
     }
     checkString(capability.reason, `${path}[${index}].reason`, 1, 500, add)
